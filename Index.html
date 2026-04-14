@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Calculador Térmico Balcarce - Mendoza</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .btn-config { cursor: pointer; border: none; background: none; font-size: 1.2rem; }
+        .extra-params { display: none; background: #f9f9f9; padding: 5px; border-radius: 4px; border: 1px solid #ddd; margin-top: 5px; }
+        .extra-params label { font-size: 0.75rem; display: block; margin-top: 5px; }
+        .extra-params input { width: 60px !important; padding: 2px !important; font-size: 0.8rem !important; }
+        .show { display: block !important; }
+
+        .header-total {
+            display: block;
+            font-size: 0.7rem;
+            color: #007bff;
+            font-weight: bold;
+            margin-top: 2px;
+            line-height: 1;
+        }
+        th { vertical-align: top; padding-bottom: 8px !important; }
+
+        /* Botón eliminar fila */
+        .btn-del {
+            cursor: pointer;
+            border: none;
+            background: none;
+            font-size: 1.1rem;
+            padding: 0 2px;
+            color: #c0392b;
+            transition: transform 0.15s;
+        }
+        .btn-del:hover { transform: scale(1.3); }
+        .td-del { text-align: center; width: 32px; }
+
+        /* Estilo para el nombre del ambiente auto-ajustable */
+        .nombre-ambiente {
+            width: 100%;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            padding: 5px;
+            font-family: inherit;
+            font-size: 0.9rem;
+            resize: none;
+            overflow: hidden;
+            min-height: 1.5rem;
+            display: block;
+            box-sizing: border-box;
+        }
+
+        /* Badge de referencia de muros */
+        .muro-leyenda {
+            background: #f8f9fa;
+            color: #444;
+            padding: 10px;
+            margin-top: 15px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            border: 1px solid #ddd;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+
+<div class="main-wrapper">
+
+    <div class="no-print actions-bar">
+        <button onclick="window.print()" class="btn-print">🖨️ Imprimir / PDF</button>
+        <button onclick="guardarBalance()" class="btn-save">💾 Guardar Balance</button>
+        <button onclick="document.getElementById('archivoCargar').click()" class="btn-load">📂 Abrir Balance</button>
+        <input type="file" id="archivoCargar" accept=".json" style="display:none" onchange="cargarBalance(event)">
+        <button onclick="exportarExcel()" class="btn-excel">📊 Exportar Excel</button>
+    </div>
+
+    <header class="header">
+        <img src="LOGOTIPO_BALCARCE_2025.jpg" alt="Balcarce 2025" class="logo">
+        <div class="header-info">
+            <h1>Cálculo Dinámico de Radiadores</h1>
+            <p>Ingeniería Térmica</p>
+        </div>
+    </header>
+
+    <section class="client-data">
+        <div class="input-row">
+            <div class="field">
+                <label>Cliente:</label>
+                <input type="text" id="clienteNombre" placeholder="Nombre completo...">
+            </div>
+            <div class="field">
+                <label>Dirección:</label>
+                <input type="text" id="clienteDireccion" placeholder="Calle, N°, Localidad...">
+            </div>
+            <div class="field short">
+                <label>N° Presupuesto:</label>
+                <input type="text" id="clientePresupuesto" placeholder="0000/2026">
+            </div>
+        </div>
+    </section>
+
+    <section class="config-global">
+        <div class="grid-config">
+            <div class="input-group">
+                <label>Temp. Ext. Cálculo (°C)</label>
+                <input type="number" id="tempExt" value="-4" oninput="calcular()">
+            </div>
+            <div class="input-group">
+                <label>Temp. Int. Diseño (°C)</label>
+                <input type="number" id="tempInt" value="21" oninput="calcular()">
+            </div>
+            <div class="input-group">
+                <label>Temp. Impulsión Caldera (°C)</label>
+                <input type="number" id="tempImp" value="75" oninput="calcular()">
+            </div>
+            <div class="input-group">
+                <label>Kcal/h Nom. Estándar (ΔT 60)</label>
+                <input type="number" id="kcalNominal" value="120" oninput="calcular()">
+            </div>
+            <div class="input-group">
+                <label>ΔT Agua Caldera (°C)</label>
+                <input type="number" id="dtAguaCaldera" value="10" oninput="calcular()">
+            </div>
+            <div class="input-group">
+                <label>Máx. Secciones / Rad (Global)</label>
+                <input type="number" id="maxSeccGlobal" value="13" oninput="calcular()">
+            </div>
+        </div>
+        <div class="info-badge">
+            ΔT Rad/Amb: <span id="dtRadAmbDisplay">0</span> °C | Emisión Estándar: <span id="emisionReal">0</span> kcal/h/secc
+        </div>
+    </section>
+
+    <section class="table-section">
+        <table id="tablaAmbientes">
+            <thead>
+                <tr>
+                    <th></th>
+                    <th style="width: 250px;">Ambiente</th>
+                    <th>Sup. (m²) <span class="header-total" id="h-total-sup">Σ: 0</span></th>
+                    <th>
+                        Muro (U)
+                        <span class="header-total" style="color:#666; font-weight:normal;">A | B | C | D</span>
+                    </th>
+                    <th>Vidrio (m²) <span class="header-total" id="h-total-vid">Σ: 0</span></th>
+                    <th>Renov/h <span class="header-total" id="h-prom-renov">x̄: 0</span></th>
+                    <th>Kcal/h</th>
+                    <th>Secc.</th>
+                    <th>Radiadores</th>
+                    <th class="no-print"></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><button class="no-print btn-config" onclick="toggleExtra(this)">⚙️</button></td>
+                    <td>
+                        <textarea class="nombre-ambiente" rows="1" oninput="this.style.height = ''; this.style.height = this.scrollHeight + 'px'">Ambiente 1</textarea>
+                        <div class="extra-params">
+                            <label>Kcal X Seccion:</label>
+                            <input type="number" class="indiv-kcal" placeholder="0" oninput="calcular()">
+                            <label>Max Secciones:</label>
+                            <input type="number" class="indiv-max" placeholder="13" oninput="calcular()">
+                        </div>
+                    </td>
+                    <td><input type="number" class="sup" value="0" oninput="calcular()"></td>
+                    <td>
+                        <select class="uMuro" onchange="calcular()">
+                            <option value="1.8">A</option>
+                            <option value="1.60">B</option>
+                            <option value="1.45">C</option>
+                            <option value="0.40">D</option>
+                        </select>
+                    </td>
+                    <td><input type="number" class="vid" value="0" oninput="calcular()"></td>
+                    <td><input type="number" class="renov" value="0.5" oninput="calcular()"></td>
+                    <td class="res-kcal">0</td>
+                    <td class="res-secc">0</td>
+                    <td class="res-cant-rad">0</td>
+                    <td class="no-print td-del">
+                        <button class="btn-del" onclick="eliminarFila(this)" title="Eliminar ambiente">🗑️</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <button class="no-print btn-add" onclick="agregarFila()">+ Agregar Ambiente</button>
+        <div class="section-card no-print-area">
+            <label style="color: var(--azul-balcarce); font-weight: bold; display: block; margin-top: 10px; margin-bottom: 5px;">Notas y Observaciones del Proyecto:</label>
+            <textarea class="notas-proyecto" placeholder="Escriba aquí observaciones técnicas, detalles de instalación o aclaraciones para el cliente..." oninput="this.style.height = ''; this.style.height = this.scrollHeight + 'px'"></textarea>
+        </div>
+        <div class="muro-leyenda">
+            <strong>Referencia de Muros (Coeficiente U):</strong><br>
+            <strong>A:</strong> Ladrillo Macizo 20 (1.8) | <strong>B:</strong> Ladrillo Hueco 18 (1.60) | 
+            <strong>C:</strong> Ladrillo Macizo 30 (1.45) | <strong>D:</strong> Muro con aislación (0.40)
+        </div>
+    </section>
+
+    <section class="results-grid">
+        <div class="card"><h3>Carga Total</h3><p id="totalKcal">0</p><span>kcal/h</span></div>
+        <div class="card"><h3>Caldera (+15%)</h3><p id="calderaPot">0</p><span>kcal/h</span></div>
+        <div class="card"><h3>Total Secciones</h3><p id="totalSecciones">0</p><span>Element.</span></div>
+        <div class="card"><h3>Total Radiadores</h3><p id="totalRadiadores">0</p><span>Unid.</span></div>
+    </section>
+
+</div>
+
+    <footer class="footer-balcarce">
+        <span class="footer-icon">🔥</span>
+        <span class="footer-text">Creado por <strong>Dario Soto</strong></span>
+        <span class="footer-sep">·</span>
+        <span class="footer-phone">261 621-8342</span>
+        <span class="footer-sep">·</span>
+        <span class="footer-rights">Todos los derechos reservados</span>
+    </footer>
+
+<script src="frigorias.js"></script>
+<script src="guardar.js"></script>
+
+<script>
+    function toggleExtra(btn) {
+        const div = btn.closest('tr').querySelector('.extra-params');
+        div.classList.toggle('show');
+    }
+
+    function eliminarFila(btn) {
+        const tbody = document.querySelector("#tablaAmbientes tbody");
+        if (tbody.rows.length <= 1) return;
+        btn.closest('tr').remove();
+        calcular();
+    }
+
+    function calcular() {
+        const tExt         = parseFloat(document.getElementById('tempExt').value)       || 0;
+        const tInt         = parseFloat(document.getElementById('tempInt').value)       || 0;
+        const tImp         = parseFloat(document.getElementById('tempImp').value)       || 0;
+        const globalKcalNom = parseFloat(document.getElementById('kcalNominal').value)  || 1;
+        const dT_caldera   = parseFloat(document.getElementById('dtAguaCaldera').value) || 1;
+        const globalMaxSecc = parseFloat(document.getElementById('maxSeccGlobal').value)|| 1;
+
+        const dT_clima    = tInt - tExt;
+        const dT_rad_amb  = tImp - (0.5 * dT_caldera) - tInt;
+        document.getElementById('dtRadAmbDisplay').innerText = dT_rad_amb.toFixed(1);
+
+        const emisionEstándar = globalKcalNom * Math.pow((dT_rad_amb / 60), 1.3);
+        document.getElementById('emisionReal').innerText = Math.round(emisionEstándar);
+
+        let acumKcal = 0, acumSecc = 0, acumRad = 0;
+        let acumSup  = 0, acumVid  = 0, acumRenov = 0;
+
+        const filas = document.querySelectorAll("#tablaAmbientes tbody tr");
+
+        filas.forEach(fila => {
+            const sup   = parseFloat(fila.querySelector(".sup").value)   || 0;
+            const uMuro = parseFloat(fila.querySelector(".uMuro").value) || 0;
+            const vid   = parseFloat(fila.querySelector(".vid").value)   || 0;
+            const renov = parseFloat(fila.querySelector(".renov").value) || 0;
+
+            acumSup   += sup;
+            acumVid   += vid;
+            acumRenov += renov;
+
+            const indivKcal = fila.querySelector(".indiv-kcal").value;
+            const indivMax  = fila.querySelector(".indiv-max").value;
+            const kcalUsar  = indivKcal ? parseFloat(indivKcal) : globalKcalNom;
+            const maxUsar   = indivMax  ? parseFloat(indivMax)  : globalMaxSecc;
+
+            const emisionAmbiente = kcalUsar * Math.pow((dT_rad_amb / 60), 1.3);
+            const qAmbiente       = Math.round((((sup * 1.55 * uMuro) + (vid * 5.0)) * dT_clima) + ((sup * 2.7) * renov * 0.30 * dT_clima));
+            const nSecciones      = emisionAmbiente > 0 ? Math.ceil(qAmbiente / emisionAmbiente) : 0;
+            const nRadiadores     = nSecciones > 0 ? Math.ceil(nSecciones / maxUsar) : 0;
+
+            fila.querySelector(".res-kcal").innerText     = qAmbiente.toLocaleString();
+            fila.querySelector(".res-secc").innerText     = nSecciones;
+            fila.querySelector(".res-cant-rad").innerText = nRadiadores;
+
+            acumKcal += qAmbiente;
+            acumSecc += nSecciones;
+            acumRad  += nRadiadores;
+        });
+
+        document.getElementById('h-total-sup').innerText  = "Total: " + acumSup.toFixed(1);
+        document.getElementById('h-total-vid').innerText  = "Total: " + acumVid.toFixed(1);
+        const promRenov = filas.length > 0 ? (acumRenov / filas.length) : 0;
+        document.getElementById('h-prom-renov').innerText = "Promedio: " + promRenov.toFixed(2);
+
+        document.getElementById('totalKcal').innerText       = acumKcal.toLocaleString();
+        document.getElementById('calderaPot').innerText      = Math.round(acumKcal * 1.15).toLocaleString();
+        document.getElementById('totalSecciones').innerText  = acumSecc;
+        document.getElementById('totalRadiadores').innerText = acumRad;
+
+        if (typeof sincronizarTablaFrigorias === 'function') sincronizarTablaFrigorias();
+    }
+
+    function agregarFila() {
+        const tbody       = document.querySelector("#tablaAmbientes tbody");
+        const primeraFila = tbody.querySelector("tr");
+        const nuevaFila   = primeraFila.cloneNode(true);
+        nuevaFila.querySelector(".extra-params").classList.remove('show');
+        
+        // Limpiar el textarea y resetear su altura
+        const txt = nuevaFila.querySelector(".nombre-ambiente");
+        txt.value = "Nuevo Ambiente";
+        txt.style.height = '1.5rem';
+
+        nuevaFila.querySelectorAll("input").forEach(inp => {
+            if (inp.type === "number") inp.value = "";
+        });
+        nuevaFila.querySelector(".sup").value        = "0";
+        nuevaFila.querySelector(".vid").value        = "0";
+        nuevaFila.querySelector(".renov").value      = "0.5";
+        nuevaFila.querySelector(".indiv-kcal").value = "";
+        nuevaFila.querySelector(".indiv-max").value  = "";
+        tbody.appendChild(nuevaFila);
+        calcular();
+    }
+
+    window.onload = calcular;
+</script>
+</body>
+</html>

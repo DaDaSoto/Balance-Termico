@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Calculador Piso Radiante Balcarce - Mendoza</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .header-total {
+            display: block;
+            font-size: 0.75rem;
+            color: #007bff;
+            font-weight: bold;
+            margin-top: 3px;
+            line-height: 1;
+        }
+        th { vertical-align: top; padding-bottom: 10px !important; }
+
+        /* Botón eliminar fila */
+        .btn-del {
+            cursor: pointer;
+            border: none;
+            background: none;
+            font-size: 1.1rem;
+            padding: 0 2px;
+            color: #c0392b;
+            transition: transform 0.15s;
+        }
+        .btn-del:hover { transform: scale(1.3); }
+        .td-del { text-align: center; width: 32px; }
+
+        /* Badge de temperatura impulsión y Referencia */
+        .info-badge-piso {
+            background: #fff3cd;
+            color: #856404;
+            padding: 10px;
+            margin-top: 10px;
+            border-radius: 4px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        .muro-leyenda {
+            background: #f8f9fa;
+            color: #444;
+            padding: 10px;
+            margin-top: 15px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            border: 1px solid #ddd;
+            line-height: 1.4;
+            text-align: left;
+        }
+
+        /* Columna de ID de Grupo */
+        .col-id { width: 45px; text-align: center; font-weight: bold; background: #f0f4ff !important; border: 1px solid #152A87 !important; }
+
+        /* Nombre del ambiente auto-ajustable */
+        .nombre-ambiente {
+            width: 100%;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            padding: 5px;
+            font-family: inherit;
+            font-size: 0.9rem;
+            resize: none;
+            overflow: hidden;
+            min-height: 1.5rem;
+            display: block;
+            box-sizing: border-box;
+        }
+    </style>
+</head>
+<body>
+
+<div class="main-wrapper">
+
+    <div class="no-print actions-bar">
+        <button onclick="window.print()" class="btn-print">🖨️ Imprimir / PDF</button>
+        <button onclick="guardarBalance()" class="btn-save">💾 Guardar Balance</button>
+        <button onclick="document.getElementById('archivoCargar').click()" class="btn-load">📂 Abrir Balance</button>
+        <input type="file" id="archivoCargar" accept=".json" style="display:none" onchange="cargarBalance(event)">
+        <button onclick="exportarExcel()" class="btn-excel">📊 Exportar Excel</button>
+    </div>
+
+    <header class="header">
+        <img src="LOGOTIPO_BALCARCE_2025.jpg" alt="Balcarce 2025" class="logo">
+        <div class="header-info">
+            <h1>Cálculo Dinámico de Piso Radiante</h1>
+            <p>Ingeniería Térmica</p>
+        </div>
+    </header>
+
+    <section class="client-data">
+        <div class="input-row">
+            <div class="field">
+                <label>Cliente:</label>
+                <input type="text" id="clienteNombre" placeholder="Nombre completo...">
+            </div>
+            <div class="field">
+                <label>Dirección:</label>
+                <input type="text" id="clienteDireccion" placeholder="Calle, N°, Localidad...">
+            </div>
+            <div class="field short">
+                <label>N° Presupuesto:</label>
+                <input type="text" id="clientePresupuesto" placeholder="0000/2026">
+            </div>
+        </div>
+    </section>
+
+    <section class="config-global">
+        <div class="grid-config">
+            <div class="input-group">
+                <label>Temp. Exterior (°C)</label>
+                <input type="number" id="tempExt" value="-4" oninput="calcular()">
+            </div>
+            <div class="input-group">
+                <label>Temp. Interior (°C)</label>
+                <input type="number" id="tempInt" value="21" oninput="calcular()">
+            </div>
+            <div class="input-group">
+                <label>Temp. Impulsión (°C)</label>
+                <input type="number" id="tempImp" value="55" min="35" max="70"
+                       onchange="validarLimites(this)" oninput="calcular()">
+            </div>
+            <div class="input-group">
+                <label>Largo Máx. Circuito (m)</label>
+                <input type="number" id="maxL" value="90" oninput="calcular()">
+            </div>
+            <div class="input-group">
+                <label>Margen Seguridad (%)</label>
+                <input type="number" id="margen" value="5" oninput="calcular()">
+            </div>
+        </div>
+        <div class="info-badge-piso">
+            Rango de impulsión válido: <strong>35 °C – 70 °C</strong> &nbsp;|&nbsp;
+            Rinde por metro: <span id="rindeDisplay">0</span> kcal/h·m
+        </div>
+    </section>
+
+    <section class="table-section">
+        <table id="tablaPiso">
+            <thead>
+                <tr>
+                    <th title="ID de Grupo: Ambientes con mismo ID se calculan como un solo circuito">ID</th>
+                    <th style="width: 200px;">Ambiente</th>
+                    <th>Sup. Total (m²) <span class="header-total" id="h-total-supT">Σ: 0</span></th>
+                    <th>Sup. Útil (m²)  <span class="header-total" id="h-total-supU">Σ: 0</span></th>
+                    <th>Vidrio (m²)     <span class="header-total" id="h-total-vid">Σ: 0</span></th>
+                    <th>
+                        Muro (U)
+                        <span class="header-total" style="color:#666; font-weight:normal;">A | B | C | D</span>
+                    </th>
+                    <th>Kcal/h</th>
+                    <th>Paso (cm)</th>
+                    <th>Long. PEX (m)</th>
+                    <th class="no-print"></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><input type="text" class="col-id" value="1" oninput="calcular()"></td>
+                    <td>
+                        <textarea class="nombre-ambiente" rows="1" oninput="this.style.height = ''; this.style.height = this.scrollHeight + 'px'">Ambiente 1</textarea>
+                    </td>
+                    <td><input type="number" class="supT" value="0" oninput="calcular()"></td>
+                    <td><input type="number" class="supU" value="0" oninput="calcular()"></td>
+                    <td><input type="number" class="vid"  value="0" oninput="calcular()"></td>
+                    <td>
+                        <select class="uMuro" onchange="calcular()">
+                            <option value="1.95">A</option>
+                            <option value="1.60">B</option>
+                            <option value="1.45">C</option>
+                            <option value="0.40">D</option>
+                        </select>
+                    </td>
+                    <td class="res-kcal">0</td>
+                    <td class="res-paso highlight-text">-</td>
+                    <td class="res-pex">0</td>
+                    <td class="no-print td-del">
+                        <button class="btn-del" onclick="eliminarFila(this)" title="Eliminar ambiente">🗑️</button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+        <button class="no-print btn-add" onclick="agregarFila()">+ Agregar Ambiente</button>
+        <div class="section-card no-print-area">
+            <label style="color: var(--azul-balcarce); font-weight: bold; display: block; margin-top: 10px; margin-bottom: 5px;">Notas y Observaciones del Proyecto:</label>
+            <textarea class="notas-proyecto" placeholder="Escriba aquí observaciones técnicas, detalles de instalación o aclaraciones para el cliente..." oninput="this.style.height = ''; this.style.height = this.scrollHeight + 'px'"></textarea>
+        </div>
+        <div class="muro-leyenda">
+            <strong>Referencia de Muros (Coeficiente U):</strong><br>
+            <strong>A:</strong> Ladrillo Macizo 20 (1.95) | <strong>B:</strong> Ladrillo Hueco 18 (1.60) | 
+            <strong>C:</strong> Ladrillo Macizo 30 (1.45) | <strong>D:</strong> Muro con aislación (0.40)
+        </div>
+    </section>
+
+    <section class="results-grid">
+    <div class="card">
+        <h3>Carga Total</h3>
+        <p id="totalKcal">0</p>
+        <span>kcal/h</span>
+    </div>
+    
+    <div class="card">
+        <h3>Metros Totales (+%)</h3>
+        <p id="totalPex">0</p>
+        <span>m</span>
+    </div>
+
+    <div class="card">
+    <h3>Vías de Colector</h3>
+        <div id="resultado-vias" style="margin-top: 10px; text-align: left;"></div>
+    
+        <div style="margin-top: 10px; border-top: 1px dotted rgba(255,255,255,0.3); padding-top: 5px;">
+            <p id="totalCirc" style="display: inline; font-size: 1.2rem;">0</p> <span style="font-size: 0.7rem;">vías totales</span>
+    </div>
+</div>
+
+    <div class="card">
+        <h3>Caudal</h3>
+        <p id="caudal">0</p>
+        <span>L/h</span>
+    </div>
+    </section>
+
+</div>
+
+    <footer class="footer-balcarce">
+        <span class="footer-icon">🔥</span>
+        <span class="footer-text">Creado por <strong>Dario Soto</strong></span>
+        <span class="footer-sep">·</span>
+        <span class="footer-phone">261 621-8342</span>
+        <span class="footer-sep">·</span>
+        <span class="footer-rights">Todos los derechos reservados</span>
+    </footer>
+
+<script src="frigorias.js"></script>
+<script src="guardar.js"></script>
+
+<script>
+    window.TIPO_BALANCE = 'piso-radiante';
+
+    function validarLimites(input) {
+        if (input.value !== '' && input.value < 35) input.value = 35;
+        if (input.value > 70) input.value = 70;
+        calcular();
+    }
+
+    function eliminarFila(btn) {
+        const tbody = document.querySelector('#tablaPiso tbody');
+        if (tbody.rows.length <= 1) return;
+        btn.closest('tr').remove();
+        calcular();
+    }
+
+    function calcular() {
+        const tExt = parseFloat(document.getElementById('tempExt').value) || 0;
+        const tInt = parseFloat(document.getElementById('tempInt').value) || 0;
+        let   tImp = parseFloat(document.getElementById('tempImp').value) || 35;
+        const maxL = parseFloat(document.getElementById('maxL').value)    || 90;
+        const margenMultiplicador = 1 + ((parseFloat(document.getElementById('margen').value) || 0) / 100);
+
+        if (tImp < 35) tImp = 35;
+        if (tImp > 70) tImp = 70;
+
+        const dtClima        = tInt - tExt;
+        const rindePorMetro  = 1.15 * (tImp - tInt);
+
+        document.getElementById('rindeDisplay').innerText = rindePorMetro.toFixed(2);
+
+        let sumaKcal = 0, sumaPex = 0;
+        let acumSupT = 0, acumSupU = 0, acumVid = 0;
+
+        const filas = Array.from(document.querySelectorAll('#tablaPiso tbody tr'));
+        let metrosPorGrupo = {}; // Para sumar las vías al final
+
+        filas.forEach(fila => {
+            const gid  = fila.querySelector('.col-id').value.trim() || ("ind-" + Math.random());
+            const sT   = parseFloat(fila.querySelector('.supT').value)  || 0;
+            const sU   = parseFloat(fila.querySelector('.supU').value)  || 0;
+            const vid  = parseFloat(fila.querySelector('.vid').value)   || 0;
+            const uMuro = parseFloat(fila.querySelector('.uMuro').value) || 1.95;
+
+            acumSupT += sT;
+            acumSupU += sU;
+            acumVid  += vid;
+
+            // 1. Balance Térmico del ambiente individual
+            const qBase = ((sT * 1.55 * uMuro) + (vid * 5.0) + (sT * 2.7 * 0.30)) * dtClima;
+            const qAmbiente = Math.round(qBase * margenMultiplicador);
+            sumaKcal += qAmbiente;
+
+            // 2. Cálculo de PASO individual para ESTE ambiente
+            let metrosNecAmbiente = rindePorMetro > 0 ? qAmbiente / rindePorMetro : 0;
+            let pasoM = (metrosNecAmbiente > 0 && sU > 0) ? sU / metrosNecAmbiente : 0.20;
+            let pasoCm = Math.round(pasoM * 100);
+
+            // Límites de seguridad (10 a 22 cm)
+            if (pasoCm < 10) pasoCm = 10;
+            if (pasoCm > 22) pasoCm = 22;
+
+            // 3. Cálculo de PEX individual para ESTE ambiente
+            const pexIndividual = Math.ceil((sU / (pasoCm / 100)) * margenMultiplicador);
+            sumaPex += pexIndividual;
+
+            // Acumulamos los metros por ID de grupo para el cálculo de vías final
+            if (!metrosPorGrupo[gid]) metrosPorGrupo[gid] = 0;
+            metrosPorGrupo[gid] += pexIndividual;
+
+            // 4. Actualizar celdas de la fila
+            fila.querySelector('.res-kcal').innerText = qAmbiente.toLocaleString();
+            fila.querySelector('.res-paso').innerText = pasoCm + ' cm';
+            fila.querySelector('.res-pex').innerText  = pexIndividual + ' m';
+            
+            // Si existe la celda de circuitos por fila, la dejamos vacía o con un guion
+            const colCirc = fila.querySelector('.res-circ');
+            if (colCirc) colCirc.innerText = "-";
+        });
+
+        // 5. Calcular Vías Totales (Suma de circuitos según metros acumulados por Grupo)
+        let totalViasColector = 0;
+        for (let id in metrosPorGrupo) {
+            totalViasColector += Math.ceil(metrosPorGrupo[id] / maxL);
+        }
+
+        // 6. Actualizar Totales e Indicadores
+        if(document.getElementById('h-total-supT')) document.getElementById('h-total-supT').innerText = 'Σ: ' + acumSupT.toFixed(1);
+        if(document.getElementById('h-total-supU')) document.getElementById('h-total-supU').innerText = 'Σ: ' + acumSupU.toFixed(1);
+        if(document.getElementById('h-total-vid')) document.getElementById('h-total-vid').innerText  = 'Σ: ' + acumVid.toFixed(1);
+
+        document.getElementById('totalKcal').innerText = sumaKcal.toLocaleString();
+        document.getElementById('totalPex').innerText  = sumaPex.toLocaleString();
+        document.getElementById('totalCirc').innerText = totalViasColector;
+        document.getElementById('caudal').innerText    = Math.round(sumaKcal / (10 * 1.16));
+
+        if (typeof sincronizarTablaFrigorias === 'function') sincronizarTablaFrigorias();
+
+
+        // AL FINAL DE TODO, agrega esta línea:
+        if (typeof actualizarDetalleColectores === 'function') {
+            actualizarDetalleColectores();
+        }
+    }
+    
+
+    function agregarFila() {
+        const tbody  = document.querySelector('#tablaPiso tbody');
+        const origen = tbody.querySelector('tr');
+        const nueva  = origen.cloneNode(true);
+
+        const txt = nueva.querySelector(".nombre-ambiente");
+        txt.value = "Nuevo Ambiente";
+        txt.style.height = '1.5rem';
+
+        nueva.querySelectorAll('input').forEach(i => {
+            if (i.classList.contains('col-id')) {
+                i.value = i.value;
+            } else {
+                i.value = i.type === 'number' ? '0' : 'Nuevo Ambiente';
+            }
+        });
+        tbody.appendChild(nueva);
+        calcular();
+    }
+
+    window.onload = calcular;
+</script>
+</body>
+</html>
